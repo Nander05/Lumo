@@ -308,6 +308,10 @@ function demoShared() {
   return d;
 }
 
+/* ---------- weergave: automatisch (volgt de telefoon), licht of donker ---------- */
+function themePref() { const t = store.lget('theme', 'auto'); return t === 'light' || t === 'dark' ? t : 'auto'; }
+function setTheme(v) { store.lset('theme', v); if (v === 'light' || v === 'dark') document.documentElement.setAttribute('data-theme', v); else document.documentElement.removeAttribute('data-theme'); }
+
 /* ---------- AI ---------- */
 async function getSample() { try { const cl = window.claude; return cl && cl.use ? await cl.use('sample') : null; } catch (e) { return null; } }
 function aiErr(e) {
@@ -683,6 +687,7 @@ function viewInstellingen() {
   const p = profile(), pr = prefs(), s = pr.share || { on: false, sections: {} }, sec = s.sections || {}; if (!state.editGoals) state.editGoals = clone(p.goals);
   const chk = (id, label, on) => '<label class="check"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
   return '<h1>Instellingen en privacy</h1>' + (store.mode === 'local' ? '<div class="banner">Lokale modus: je gegevens staan alleen in deze browser en verdwijnen als je browsergegevens wist. Teamfuncties werken dan alleen voor jezelf.</div>' : '') + (typeof webTeamCard === 'function' ? webTeamCard() : '') + (typeof webInboxCard === 'function' ? webInboxCard() : '') +
+    '<section class="card" aria-labelledby="h-theme"><h2 id="h-theme">Weergave</h2><p class="small muted">Automatisch volgt de instelling van je telefoon. Kies Licht of Donker om dat zelf te bepalen.</p><div class="seg" role="group" aria-label="Weergave">' + [['auto', 'Automatisch'], ['light', 'Licht'], ['dark', 'Donker']].map(x => '<button class="chip" data-act="theme-set" data-v="' + x[0] + '" aria-pressed="' + (themePref() === x[0]) + '">' + x[1] + '</button>').join('') + '</div></section>' +
     '<section class="card" aria-labelledby="h-prof"><h2 id="h-prof">Mijn profiel</h2>' + field('s-name', 'Naam', p.name) + field('s-goal', 'Mijn doel', p.goal) +
     areaField('s-why', 'Waarom dit belangrijk is', p.why, 'De coach gebruikt dit om je te motiveren.') +
     '<label class="f" for="s-lang">Taal van de coach<select id="s-lang">' + Object.keys(LANGS).map(k => '<option value="' + k + '"' + (k === (p.lang || 'nl') ? ' selected' : '') + '>' + LANGS[k] + '</option>').join('') + '</select></label>' +
@@ -2066,6 +2071,7 @@ async function onAct(a, el, ev) {
   if (a === 'fig-clear') { remove('figures'); render(); toast('Cijfers verwijderd.'); return; }
   if (a === 'rank-save') { setPrefs({ rank: { name: val('rk-name'), col: parseInt(val('rk-col'), 10) || 0, target: val('rk-target'), deadline: val('rk-dead'), newTarget: val('rk-new') } }); render(); toast('Opgeslagen.'); return; }
   /* bibliotheek en training */
+  if (a === 'theme-set') { setTheme(d.v); render(); return; }
   if (a === 'lib-cat') { state.libCat = d.cat; render(); return; }
   if (a === 'lib-camp') { const it = libAll().find(x => x.id === d.id); if (!it) return; state.view = 'team'; state.sub.team = 'Campagnes'; state.dialog = { type: 'campedit', id: 'new', draft: { status: 'draft', steps: [], threshold: null, libId: it.id, title: it.title } }; state.focusNext = false; render(); return; }
   if (a === 'lib-new') { state.dialog = { type: 'lib', id: 'new' }; state.focusNext = true; render(); return; }

@@ -260,3 +260,7 @@ function demoShared() {
   d.kudos.push({ id: 'demo-k1', to: 'demo-s1', toName: 'Eva (voorbeeld)', badge: 'Teamster', note: 'Je hielp drie nieuwe leden op weg.', at: now });
   return d;
 }
+
+/* ---------- weergave: automatisch (volgt de telefoon), licht of donker ---------- */
+function themePref() { const t = store.lget('theme', 'auto'); return t === 'light' || t === 'dark' ? t : 'auto'; }
+function setTheme(v) { store.lset('theme', v); if (v === 'light' || v === 'dark') document.documentElement.setAttribute('data-theme', v); else document.documentElement.removeAttribute('data-theme'); }

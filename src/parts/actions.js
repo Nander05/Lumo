@@ -154,6 +154,7 @@ async function onAct(a, el, ev) {
   if (a === 'fig-clear') { remove('figures'); render(); toast('Cijfers verwijderd.'); return; }
   if (a === 'rank-save') { setPrefs({ rank: { name: val('rk-name'), col: parseInt(val('rk-col'), 10) || 0, target: val('rk-target'), deadline: val('rk-dead'), newTarget: val('rk-new') } }); render(); toast('Opgeslagen.'); return; }
   /* bibliotheek en training */
+  if (a === 'theme-set') { setTheme(d.v); render(); return; }
   if (a === 'lib-cat') { state.libCat = d.cat; render(); return; }
   if (a === 'lib-camp') { const it = libAll().find(x => x.id === d.id); if (!it) return; state.view = 'team'; state.sub.team = 'Campagnes'; state.dialog = { type: 'campedit', id: 'new', draft: { status: 'draft', steps: [], threshold: null, libId: it.id, title: it.title } }; state.focusNext = false; render(); return; }
   if (a === 'lib-new') { state.dialog = { type: 'lib', id: 'new' }; state.focusNext = true; render(); return; }
