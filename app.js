@@ -340,7 +340,7 @@ function buildContext() {
   if (f) fig = (f.headers.join(' | ') + '\n' + f.rows.slice(0, 30).map(r => r.join(' | ')).join('\n')).slice(0, 3000);
   const up = upcoming(10).map(u => '- ' + u.date + ': ' + u.text).join('\n') || '(niets gepland)';
   let lib = '', budget = 12000;
-  for (const i of libAll()) { const t = '## ' + i.title + ' (' + i.category + ')\n' + i.text + '\n\n'; if (t.length > budget) { lib += t.slice(0, budget); break; } lib += t; budget -= t.length; }
+  for (const i of libAll()) { const t = '## ' + i.title + ' (' + i.category + ')' + (i.until ? (i.until < todayKey() ? ' [VERLOPEN op ' + i.until + ', niet meer als actueel presenteren]' : ' [geldig tot ' + i.until + ']') : '') + '\n' + i.text + '\n\n'; if (t.length > budget) { lib += t.slice(0, budget); break; } lib += t; budget -= t.length; }
   return 'INSTRUCTIES\n- ' + rulesText() + '\n\nVANDAAG: ' + new Date().toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) +
     '\n\nLID\nNaam: ' + p.name + '\nDoel: ' + (p.goal || '-') + '\nWaarom: ' + (p.why || '-') + '\nDagdoelen vandaag: ' + goals + '\nReeks: ' + streak() + ' dagen; score laatste 7 dagen: ' + score7() + '%' +
     (p.voice ? '\nSchrijfstijl van het lid (voorbeeld): ' + p.voice.slice(0, 700) : '') +
@@ -536,10 +536,12 @@ function flagText(t) {
 }
 
 /* ---------- Team ---------- */
+const libExpired = i => !!i.until && i.until < todayKey();
 function libList(items) {
   const seen = prefs().lastSeenLib || '';
+  items = items.map((x, k) => [x, k]).sort((a, b) => libExpired(a[0]) - libExpired(b[0]) || a[1] - b[1]).map(x => x[0]); /* verlopen teksten onderaan */
   if (!items.length) return '<div class="card soft"><p>' + (libAll().length ? 'Niets gevonden voor deze zoekopdracht.' : (store.isAdmin ? 'De bibliotheek is nog leeg. Voeg de eerste voorwaarden, promotie of lijst toe.' : 'De bibliotheek is nog leeg. De beheerder voegt hier informatie toe.')) + '</p></div>';
-  return items.map(i => '<details class="item"><summary>' + pill(i.category || 'Overig') + '<b style="flex:1">' + esc(i.title) + '</b>' + (i.central ? pill('Centraal') : '') + ((i.updatedAt || '') > seen ? pill('Nieuw', 'due') : '') + '</summary><div class="body">' + esc(i.text) +
+  return items.map(i => '<details class="item"' + (libExpired(i) ? ' style="opacity:.6"' : '') + '><summary>' + pill(i.category || 'Overig') + '<b style="flex:1">' + esc(i.title) + '</b>' + (libExpired(i) ? pill('Verlopen') : i.until ? pill('Tot ' + fmtDate(i.until)) : '') + (i.central ? pill('Centraal') : '') + ((i.updatedAt || '') > seen ? pill('Nieuw', 'due') : '') + '</summary><div class="body">' + esc(i.text) +
     (i.note ? '<p class="small" style="margin-top:12px"><b>Wat is er veranderd:</b> ' + esc(i.note) + '</p>' : '') +
     '<p class="small muted" style="margin-top:12px">Bijgewerkt op ' + esc(i.updatedAt ? new Date(i.updatedAt).toLocaleDateString('nl-NL') : '—') + '</p>' +
     '<div class="row" style="margin-top:8px">' + ((i.central ? store.isOwner : store.isAdmin) ? '<button class="btn ghost small" data-act="lib-edit" data-id="' + esc(i.id) + '">Bewerk</button>' : '') + (store.isAdmin ? '<button class="btn ghost small" data-act="lib-camp" data-id="' + esc(i.id) + '">Maak campagne</button>' : '') + '</div>' + '</div></details>').join('');
@@ -743,7 +745,7 @@ function overlayHTML() {
     const it = isNew ? { category: CATS[0] } : libAll().find(x => x.id === d.id) || {};
     inner = '<h2>' + (isNew ? 'Toevoegen aan de bibliotheek' : 'Bewerken') + '</h2>' + field('l-title', 'Titel', it.title, 'data-autofocus') + '<label class="f" for="l-cat">Categorie<select id="l-cat">' + optList(CATS, it.category) + '</select></label>' +
       areaField('l-text', 'Tekst', it.text, 'Plak de tekst of laad een tekstbestand. Heb je een PDF? Kopieer de tekst eruit.', true) +
-      '<div><label class="btn ghost small" for="libfile" style="cursor:pointer">Bestand laden</label><input id="libfile" class="sr" type="file" accept=".txt,.md,.csv,text/plain" data-change="lib-file"></div>' + field('l-note', 'Wat is er veranderd? (optioneel)', it.note) + (isNew && store.isOwner ? '<label class="f" for="l-scope">Waar plaatsen?<select id="l-scope"><option value="team">Alleen mijn team</option><option value="central">Centraal (alle teams)</option></select></label>' : '') + (it.central ? '<p class="small muted">Centraal item: wijzigingen zie je direct in alle teams.</p>' : '') + btns('lib-save', d.id, 'lib-del');
+      '<div><label class="btn ghost small" for="libfile" style="cursor:pointer">Bestand laden</label><input id="libfile" class="sr" type="file" accept=".txt,.md,.csv,text/plain" data-change="lib-file"></div>' + dateField('l-until', 'Geldig tot (optioneel, daarna staat de tekst als verlopen)', it.until) + field('l-note', 'Wat is er veranderd? (optioneel)', it.note) + (isNew && store.isOwner ? '<label class="f" for="l-scope">Waar plaatsen?<select id="l-scope"><option value="team">Alleen mijn team</option><option value="central">Centraal (alle teams)</option></select></label>' : '') + (it.central ? '<p class="small muted">Centraal item: wijzigingen zie je direct in alle teams.</p>' : '') + btns('lib-save', d.id, 'lib-del');
   }
   if (d.type === 'train') {
     const it = isNew ? {} : sh('training').find(x => x.id === d.id) || {};
@@ -846,7 +848,9 @@ function campReadDraft(dlg) {
   return x;
 }
 
-const campAll = () => sh('campaigns').filter(c => c.status === 'active' || (store.isAdmin && c.status !== 'ended'));
+/* een campagne is voorbij als de beheerder ze op afgelopen zette of de einddatum verstreken is (concepten niet) */
+const campOver = c => c.status === 'ended' || (c.status === 'active' && !!c.end && c.end < todayKey());
+const campAll = () => sh('campaigns').filter(c => (c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft'));
 const campById = id => sh('campaigns').find(c => c.id === id);
 const campDoc = id => state.docs['camp-' + id] || { people: [], share: 'off', entries: [], tasks: {} };
 function saveCamp(id, doc) { save('camp-' + id, doc); }
@@ -878,10 +882,10 @@ function campToday() {
 
 /* ---------- lijst en detail ---------- */
 function viewCampagnes() {
-  if (state.camp.id && campById(state.camp.id)) return viewCampDetail(campById(state.camp.id));
+  if (state.camp.id && campById(state.camp.id) && (store.isAdmin || !campOver(campById(state.camp.id)))) return viewCampDetail(campById(state.camp.id));
   state.camp.id = null;
   const list = campAll().sort((a, b) => (a.status === b.status ? (a.end || '9').localeCompare(b.end || '9') : a.status === 'active' ? -1 : 1));
-  const ended = sh('campaigns').filter(c => c.status === 'ended');
+  const ended = store.isAdmin ? sh('campaigns').filter(campOver).sort((a, b) => (b.end || '').localeCompare(a.end || '')) : [];
   return '<div class="row"><span class="spacer"></span>' + (store.isAdmin ? '<button class="btn" data-act="camp-new">Nieuwe campagne</button>' : '') + '</div>' +
     '<p class="small muted">Acties en incentives van Young Living, op maat gemaakt. Elke campagne heeft zijn eigen opzet: een lijn met deelnemers, een puntenspel of een checklist, met deadline en eigen berichten.</p>' +
     (list.map(c => {
@@ -890,7 +894,7 @@ function viewCampagnes() {
         '<div class="row small muted">' + (c.start || c.end ? esc((c.start ? fmtDate(c.start) : '') + ' tot ' + (c.end ? fmtDate(c.end) : '')) : '') + '<span class="spacer"></span>' + esc(campCount(c)) + '</div>' +
         '<div class="row"><button class="btn" data-act="camp-open" data-id="' + esc(c.id) + '">Open</button>' + (store.isAdmin ? '<button class="btn ghost small" data-act="camp-edit" data-id="' + esc(c.id) + '">Bewerk</button>' : '') + '</div></section>';
     }).join('') || '<div class="card soft"><p>Er loopt nu geen campagne. ' + (store.isAdmin ? 'Kies een actie uit de bibliotheek en laat Claude een campagne voorstellen.' : 'Je beheerder zet hier een campagne aan zodra er een actie loopt.') + '</p></div>') +
-    (ended.length ? '<p class="small muted">' + ended.length + ' afgelopen campagne' + (ended.length > 1 ? 's' : '') + (store.isAdmin ? ' (te heropenen via Bewerk)' : '') + '</p>' : '');
+    (ended.length ? '<details class="item" style="margin-top:10px"><summary><b style="flex:1">Archief</b>' + pill(String(ended.length)) + '</summary><div class="body"><p class="small muted">Afgelopen campagnes zijn alleen voor jou zichtbaar. Heropenen kan via Bewerk: zet de status op Actief en kies een nieuwe einddatum.</p>' + ended.map(c => '<div class="row"><div style="flex:1"><b>' + esc(c.title) + '</b><br><span class="small muted">' + esc(c.start || c.end ? (c.start ? fmtDate(c.start) : '') + ' tot ' + (c.end ? fmtDate(c.end) : '') : 'Afgelopen') + '</span></div><button class="btn ghost small" data-act="camp-open" data-id="' + esc(c.id) + '">Open</button><button class="btn ghost small" data-act="camp-edit" data-id="' + esc(c.id) + '">Bewerk</button></div>').join('') + '</div></details>' : '');
 }
 function stepLine(c, p) {
   const n = c.steps.length, i = campStepIdx(c, p);
@@ -1074,7 +1078,7 @@ function campVoMock() {
 /* ---------- eigen berichten ---------- */
 const campTpl = (c, st) => { const o = (campDoc(c.id).msgs || {})[st.id]; return o != null && o !== '' ? o : (st.msg || ''); };
 function campMsgSettings() {
-  const list = sh('campaigns').filter(c => c.status === 'active' || (store.isAdmin && c.status === 'draft'));
+  const list = sh('campaigns').filter(c => (c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft'));
   return '<section class="card" aria-labelledby="h-mt"><h2 id="h-mt">Mijn berichten</h2><p class="small muted">Alle voorbeeldberichten die Lumo voorstelt, kun je hier in je eigen stijl zetten. Dan klinken ze als jij.</p>' +
     (list.length ? list.map(c => '<div class="row"><span style="flex:1"><b>' + esc(c.title) + '</b><br><span class="small muted">' + (c.steps || []).filter(s => s.msg).length + ' voorbeeldberichten' + (Object.keys(campDoc(c.id).msgs || {}).length ? ', ' + Object.keys(campDoc(c.id).msgs).length + ' aangepast' : '') + '</span></span><button class="btn ghost small" data-act="camp-tpl" data-id="' + esc(c.id) + '">Aanpassen</button></div>').join('') : '<p class="muted">Zodra er een campagne loopt, vind je hier de berichten ervan.</p>') + '</section>';
 }
@@ -2069,7 +2073,7 @@ async function onAct(a, el, ev) {
   if (a === 'lib-save') {
     const title = val('l-title').trim(), text = val('l-text').trim(); if (!title || !text) { toast('Vul een titel en tekst in.'); return; }
     const old = libAll().find(x => x.id === d.id) || {}, central = d.id === 'new' ? val('l-scope') === 'central' : !!old.central, id = d.id === 'new' ? uid(central ? 'clib' : 'lib') : d.id;
-    const item = { title, category: val('l-cat'), text, note: val('l-note').trim(), prevText: old.text && old.text !== text ? old.text : (old.prevText || ''), updatedAt: new Date().toISOString() };
+    const item = { title, category: val('l-cat'), text, until: val('l-until') || '', note: val('l-note').trim(), prevText: old.text && old.text !== text ? old.text : (old.prevText || ''), updatedAt: new Date().toISOString() };
     if (await putShared(central ? 'glibrary' : 'library', id, item)) { if (store.mode === 'local') { /* lokale watcher werkt bij */ } state.dialog = null; render(); } return;
   }
   if (a === 'lib-del') { const dl = libAll().find(x => x.id === d.id); if (await dropShared(dl && dl.central ? 'glibrary' : 'library', d.id)) { state.dialog = null; render(); } return; }

@@ -37,7 +37,9 @@ function campReadDraft(dlg) {
   return x;
 }
 
-const campAll = () => sh('campaigns').filter(c => c.status === 'active' || (store.isAdmin && c.status !== 'ended'));
+/* een campagne is voorbij als de beheerder ze op afgelopen zette of de einddatum verstreken is (concepten niet) */
+const campOver = c => c.status === 'ended' || (c.status === 'active' && !!c.end && c.end < todayKey());
+const campAll = () => sh('campaigns').filter(c => (c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft'));
 const campById = id => sh('campaigns').find(c => c.id === id);
 const campDoc = id => state.docs['camp-' + id] || { people: [], share: 'off', entries: [], tasks: {} };
 function saveCamp(id, doc) { save('camp-' + id, doc); }
@@ -69,10 +71,10 @@ function campToday() {
 
 /* ---------- lijst en detail ---------- */
 function viewCampagnes() {
-  if (state.camp.id && campById(state.camp.id)) return viewCampDetail(campById(state.camp.id));
+  if (state.camp.id && campById(state.camp.id) && (store.isAdmin || !campOver(campById(state.camp.id)))) return viewCampDetail(campById(state.camp.id));
   state.camp.id = null;
   const list = campAll().sort((a, b) => (a.status === b.status ? (a.end || '9').localeCompare(b.end || '9') : a.status === 'active' ? -1 : 1));
-  const ended = sh('campaigns').filter(c => c.status === 'ended');
+  const ended = store.isAdmin ? sh('campaigns').filter(campOver).sort((a, b) => (b.end || '').localeCompare(a.end || '')) : [];
   return '<div class="row"><span class="spacer"></span>' + (store.isAdmin ? '<button class="btn" data-act="camp-new">Nieuwe campagne</button>' : '') + '</div>' +
     '<p class="small muted">Acties en incentives van Young Living, op maat gemaakt. Elke campagne heeft zijn eigen opzet: een lijn met deelnemers, een puntenspel of een checklist, met deadline en eigen berichten.</p>' +
     (list.map(c => {
@@ -81,7 +83,7 @@ function viewCampagnes() {
         '<div class="row small muted">' + (c.start || c.end ? esc((c.start ? fmtDate(c.start) : '') + ' tot ' + (c.end ? fmtDate(c.end) : '')) : '') + '<span class="spacer"></span>' + esc(campCount(c)) + '</div>' +
         '<div class="row"><button class="btn" data-act="camp-open" data-id="' + esc(c.id) + '">Open</button>' + (store.isAdmin ? '<button class="btn ghost small" data-act="camp-edit" data-id="' + esc(c.id) + '">Bewerk</button>' : '') + '</div></section>';
     }).join('') || '<div class="card soft"><p>Er loopt nu geen campagne. ' + (store.isAdmin ? 'Kies een actie uit de bibliotheek en laat Claude een campagne voorstellen.' : 'Je beheerder zet hier een campagne aan zodra er een actie loopt.') + '</p></div>') +
-    (ended.length ? '<p class="small muted">' + ended.length + ' afgelopen campagne' + (ended.length > 1 ? 's' : '') + (store.isAdmin ? ' (te heropenen via Bewerk)' : '') + '</p>' : '');
+    (ended.length ? '<details class="item" style="margin-top:10px"><summary><b style="flex:1">Archief</b>' + pill(String(ended.length)) + '</summary><div class="body"><p class="small muted">Afgelopen campagnes zijn alleen voor jou zichtbaar. Heropenen kan via Bewerk: zet de status op Actief en kies een nieuwe einddatum.</p>' + ended.map(c => '<div class="row"><div style="flex:1"><b>' + esc(c.title) + '</b><br><span class="small muted">' + esc(c.start || c.end ? (c.start ? fmtDate(c.start) : '') + ' tot ' + (c.end ? fmtDate(c.end) : '') : 'Afgelopen') + '</span></div><button class="btn ghost small" data-act="camp-open" data-id="' + esc(c.id) + '">Open</button><button class="btn ghost small" data-act="camp-edit" data-id="' + esc(c.id) + '">Bewerk</button></div>').join('') + '</div></details>' : '');
 }
 function stepLine(c, p) {
   const n = c.steps.length, i = campStepIdx(c, p);
@@ -265,7 +267,7 @@ function campVoMock() {
 /* ---------- eigen berichten ---------- */
 const campTpl = (c, st) => { const o = (campDoc(c.id).msgs || {})[st.id]; return o != null && o !== '' ? o : (st.msg || ''); };
 function campMsgSettings() {
-  const list = sh('campaigns').filter(c => c.status === 'active' || (store.isAdmin && c.status === 'draft'));
+  const list = sh('campaigns').filter(c => (c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft'));
   return '<section class="card" aria-labelledby="h-mt"><h2 id="h-mt">Mijn berichten</h2><p class="small muted">Alle voorbeeldberichten die Lumo voorstelt, kun je hier in je eigen stijl zetten. Dan klinken ze als jij.</p>' +
     (list.length ? list.map(c => '<div class="row"><span style="flex:1"><b>' + esc(c.title) + '</b><br><span class="small muted">' + (c.steps || []).filter(s => s.msg).length + ' voorbeeldberichten' + (Object.keys(campDoc(c.id).msgs || {}).length ? ', ' + Object.keys(campDoc(c.id).msgs).length + ' aangepast' : '') + '</span></span><button class="btn ghost small" data-act="camp-tpl" data-id="' + esc(c.id) + '">Aanpassen</button></div>').join('') : '<p class="muted">Zodra er een campagne loopt, vind je hier de berichten ervan.</p>') + '</section>';
 }
