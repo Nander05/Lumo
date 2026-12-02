@@ -47,5 +47,22 @@ w.eval('document.querySelector("[data-k=\'s:Niveaus\']").click()'); expect(/Hoe 
 w.eval('document.querySelector("[data-k=\'comm\']").click()'); expect(!/Verwacht deze maand/.test(text()), 'commissie inklappen'); w.eval('document.querySelector("[data-k=\'comm\']").click()');
 expect(w.document.querySelectorAll('.gcv').length === 6 && /Vorige maand toevoegen/.test(text()), 'commissiegrafiek 6 maanden');
 w.eval('document.querySelector("[data-act=\'org-ch-add\']").click()'); expect(/Totaal verdiend/.test(text()), 'maand toevoegen formulier');
+
+/* automatische campagnes: instroom op maanden zonder bestelling */
+w.eval(`state.view = "vandaag"; state.shared.campaigns = [
+  { id: 'ca', kind: 'line', title: 'Terug 9-11', status: 'active', only: meId(), steps: [{id:'s1',label:'M9'},{id:'s2',label:'M10'},{id:'s3',label:'M11'},{id:'s4',label:'Gesprek'},{id:'s5',label:'Actief'}], auto: { from: 9, to: 11, months: ['s1','s2','s3'], done: 's5', talk: 's4' } },
+  { id: 'cb', kind: 'line', title: 'Inactief', status: 'active', only: meId(), steps: [{id:'s1',label:'M12'},{id:'s2',label:'Update'},{id:'s3',label:'Gesprek'},{id:'s4',label:'Actief'}], auto: { from: 12, to: 99, months: ['s1'], done: 's4', talk: 's3', repeatStep: 's2', repeatDays: 60, afterSent: { s1: 's2' } } }];
+  state.docs['contact-m9'] = { name: 'NINA NEGEN', kind: 'Klant', yl: { mid: '91', pm: '', lvl: 1, mwo: 9, pv: 0, ogv: 0 } };
+  state.docs['contact-m11'] = { name: 'ELLEN, ELF', kind: 'Klant', yl: { mid: '92', pm: '', lvl: 1, mwo: 11, pv: 0, ogv: 0 } };
+  state.docs['contact-m12'] = { name: 'TINE TWAALF', kind: 'Klant', yl: { mid: '93', pm: '', lvl: 1, mwo: 12, pv: 0, ogv: 0 } };
+  campAutoSig = ''; campAuto();`);
+const camp = (id) => w.eval('JSON.stringify(campDoc("' + id + '").people.map(p => [p.name, p.step, !!p.todo]).sort((a, b) => a[0] < b[0] ? -1 : 1))');
+expect(camp('ca') === '[["ELLEN, ELF","s3",true],["NINA NEGEN","s1",true]]', 'campagne 9-11: mensen op de juiste maandstap');
+expect(camp('cb') === '[["TINE TWAALF","s1",true]]', 'campagne 12+: iemand met 12 maanden');
+w.eval('state.docs["contact-m9"].yl.mwo = 10; state.docs["contact-m11"].yl.mwo = 12; campAutoSig = ""; campAuto();');
+expect(camp('ca') === '[["NINA NEGEN","s2",true]]' && camp('cb') === '[["ELLEN, ELF","s1",true],["TINE TWAALF","s1",true]]', 'volgende maand: schuift door of gaat naar inactief');
+w.eval('state.docs["contact-m9"].yl.mwo = 0; campAutoSig = ""; campAuto();');
+expect(camp('ca') === '[["NINA NEGEN","s5",false]]', 'bestelde weer: stap Weer actief');
+expect(w.eval('campFirstName("ADRIAENSEN, HEIDI")') === 'Heidi' && w.eval('campFirstName("CÉLINE BALHAN")') === 'Céline', 'voornaam netjes');
 console.log(errors.length ? errors : 'geen fouten');
 process.exit(0);

@@ -20,6 +20,7 @@ function campSub(c) {
   if (k === 'points') { const e = campEntries(c), m = todayKey().slice(0, 7), mp = campSum(e.filter(x => campMonthKey(x.date) === m)); return c.period === 'total' ? campSum(e) + ' punten' : mp + ' punten deze maand, ' + campSum(e) + ' totaal'; }
   if (k === 'checklist') return campTasksDone(c) + ' van ' + (c.tasks || []).length + ' taken gedaan';
   if (k === 'info') return 'Uitleg en berichten';
+  if (c.auto && doc.people.length) { const n = campTodoCount(c); return doc.people.length + ' mensen' + (n ? ', ' + n + ' berichten te sturen' : ', niets te sturen'); }
   const open = campOpen(c), stale = doc.people.filter(p => campStale(c, p)).length;
   return doc.people.length ? open + ' van ' + doc.people.length + ' nog open' + (stale ? ', ' + stale + ' om op te volgen' : '') : 'Nog geen deelnemers toegevoegd';
 }
@@ -39,7 +40,8 @@ function campReadDraft(dlg) {
 
 /* een campagne is voorbij als de beheerder ze op afgelopen zette of de einddatum verstreken is (concepten niet) */
 const campOver = c => c.status === 'ended' || (c.status === 'active' && !!c.end && c.end < todayKey());
-const campAll = () => sh('campaigns').filter(c => (c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft'));
+const campAll = () => sh('campaigns').filter(c => campMine(c) && ((c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft')));
+const campMine = c => !c.only || c.only === meId();
 const campById = id => sh('campaigns').find(c => c.id === id);
 const campDoc = id => state.docs['camp-' + id] || { people: [], share: 'off', entries: [], tasks: {} };
 function saveCamp(id, doc) { save('camp-' + id, doc); }
@@ -54,15 +56,19 @@ function campDays(c) {
 function campStepIdx(c, p) { const i = (c.steps || []).findIndex(s => s.id === p.step); return i < 0 ? 0 : i; }
 function campCounts(c, people) { const out = {}; (c.steps || []).forEach(s => { out[s.id] = 0; }); people.forEach(p => { const s = c.steps[campStepIdx(c, p)]; if (s) out[s.id]++; }); return out; }
 function campStale(c, p) {
+  if (c.auto) return false;
   const last = (c.steps || []).length - 1; if (campStepIdx(c, p) >= last) return false;
   return !!p.updated && daysBetween(p.updated.slice(0, 10), todayKey()) >= CAMP_STALE_DAYS;
 }
 function campOpen(c) { const d = campDoc(c.id).people; return d.filter(p => campStepIdx(c, p) < (c.steps || []).length - 1).length; }
-function campFirstStepMsg(c, p, st) { return (st && st.msg ? st.msg : '').replace(/\{naam\}/gi, (p.name || '').split(' ')[0]); }
+const campFirstName = n => { let s = String(n || '').trim(); if (s.includes(',')) s = s.split(',')[1].trim(); s = s.split(/\s+/)[0] || ''; return s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
+function campFirstStepMsg(c, p, st) { return (st && st.msg ? st.msg : '').replace(/\{naam\}/gi, campFirstName(p.name)); }
+const campMailTpl = (c, st) => { const m = (c.mails || {})[st.id]; return m && m.body ? 'Onderwerp: ' + (m.subject || '') + '\n\n' + m.body : ''; };
+const campTodoCount = c => campDoc(c.id).people.filter(p => p.todo).length;
 
 /* ---------- Vandaag-kaart ---------- */
 function campToday() {
-  const list = campAll().filter(c => c.status === 'active' && campDays(c).left >= 0 && campDays(c).left !== 999); if (!list.length) return '';
+  const list = campAll().filter(c => c.status === 'active' && campDays(c).left >= 0 && (campDays(c).left !== 999 || c.auto)); if (!list.length) return '';
   return '<section class="card" aria-labelledby="h-camp"><h2 id="h-camp">Lopende campagnes</h2>' + list.map(c => {
     const dd = campDays(c);
     return '<div class="row"><div><b>' + esc(c.title) + '</b><br><span class="small muted">' + esc(campSub(c)) + '</span></div><span class="spacer"></span>' + pill(dd.txt, dd.cls) + '<button class="btn small" data-act="camp-open" data-id="' + esc(c.id) + '">Open</button></div>';
@@ -74,7 +80,7 @@ function viewCampagnes() {
   if (state.camp.id && campById(state.camp.id) && (store.isAdmin || !campOver(campById(state.camp.id)))) return viewCampDetail(campById(state.camp.id));
   state.camp.id = null;
   const list = campAll().sort((a, b) => (a.status === b.status ? (a.end || '9').localeCompare(b.end || '9') : a.status === 'active' ? -1 : 1));
-  const ended = store.isAdmin ? sh('campaigns').filter(campOver).sort((a, b) => (b.end || '').localeCompare(a.end || '')) : [];
+  const ended = store.isAdmin ? sh('campaigns').filter(c => campMine(c) && campOver(c)).sort((a, b) => (b.end || '').localeCompare(a.end || '')) : [];
   return '<div class="row"><span class="spacer"></span>' + (store.isAdmin ? '<button class="btn" data-act="camp-new">Nieuwe campagne</button>' : '') + '</div>' +
     '<p class="small muted">Acties en incentives van Young Living, op maat gemaakt. Elke campagne heeft zijn eigen opzet: een lijn met deelnemers, een puntenspel of een checklist, met deadline en eigen berichten.</p>' +
     (list.map(c => {
@@ -99,12 +105,12 @@ function campCards(c) {
   const limit = state.camp.limit || 30, shown = all.slice(0, limit);
   const html = shown.map(p => {
     const i = campStepIdx(c, p), st = steps[i], pct = th ? Math.min(100, Math.round((Number(p.pv) || 0) / th.pv * 100)) : 0, stale = campStale(c, p), no = p.check && p.check.status === 'no';
-    return '<div class="contact"><div class="row"><b>' + esc(p.name) + '</b>' + (p.contactId && state.docs[p.contactId] ? pill('In je contacten') : '') + (no ? pill('Voldoet mogelijk niet', 'due') : '') + (stale ? pill('Opvolgen', 'due') : '') + '<span class="spacer"></span><span class="small muted">' + esc(st ? st.label : '') + '</span></div>' +
+    return '<div class="contact"><div class="row"><b>' + esc(p.name) + '</b>' + (p.contactId && state.docs[p.contactId] ? pill('In je contacten') : '') + (no ? pill('Voldoet mogelijk niet', 'due') : '') + (stale ? pill('Opvolgen', 'due') : '') + (p.todo ? pill('Bericht te sturen', 'due') : '') + '<span class="spacer"></span><span class="small muted">' + esc(st ? st.label : '') + '</span></div>' +
       (no ? '<p class="small"><b>Let op:</b> ' + esc(p.check.why || 'Voldoet mogelijk niet aan de voorwaarden.') + ' Controleer dit in het Virtual Office.</p>' : '') +
       campInfoHtml(p) + stepLine(c, p) + (st && st.hint ? '<p class="small muted">' + esc(st.hint) + '</p>' : '') +
       (th ? '<div class="bar' + (pct >= 100 ? ' full' : '') + '"><i style="width:' + pct + '%"></i></div><p class="small">' + (Number(p.pv) || 0) + ' van ' + th.pv + ' ' + esc(th.label || 'PV') + '</p>' : '') +
       (p.note ? '<p class="small">' + esc(p.note) + '</p>' : '') +
-      '<div class="row">' + (i < last ? '<button class="btn small" data-act="camp-next" data-id="' + esc(p.id) + '">Volgende stap</button>' : pill('Klaar')) + (i < last ? '<button class="btn ghost small" data-act="camp-msg" data-id="' + esc(p.id) + '">Bericht</button>' : '') +
+      '<div class="row">' + (i < last ? '<button class="btn small" data-act="camp-next" data-id="' + esc(p.id) + '">Volgende stap</button>' : pill('Klaar')) + (i < last ? '<button class="btn ghost small" data-act="camp-msg" data-id="' + esc(p.id) + '">Bericht</button>' : '') + (p.todo ? '<button class="btn ghost small" data-act="camp-sent" data-id="' + esc(p.id) + '" data-camp="' + esc(c.id) + '">Verstuurd</button>' : '') +
       '<span class="spacer"></span><button class="btn ghost small" data-act="camp-person" data-id="' + esc(p.id) + '">Bewerk</button></div></div>';
   }).join('');
   return (html || '<div class="card soft"><p>' + (campDoc(c.id).people.length ? 'Niemand gevonden.' : 'Nog niemand op de lijn. Voeg deelnemers toe uit je contacten of plak ze uit het Virtual Office.') + '</p></div>') +
@@ -121,9 +127,9 @@ function campBoard(c) {
       (col.map(p => {
         const no = p.check && p.check.status === 'no', stale = campStale(c, p), pct = th ? Math.min(100, Math.round((Number(p.pv) || 0) / th.pv * 100)) : 0;
         return '<div class="kp' + (no ? ' warn' : '') + '"><button class="kn" data-act="camp-person" data-id="' + esc(p.id) + '" aria-label="Bewerk ' + esc(p.name) + '">' + esc(p.name) + '</button>' +
-          (no || stale ? '<div class="kf">' + (no ? pill('Let op', 'due') : '') + (stale ? pill('Opvolgen', 'due') : '') + '</div>' : '') +
+          (no || stale || p.todo ? '<div class="kf">' + (no ? pill('Let op', 'due') : '') + (stale ? pill('Opvolgen', 'due') : '') + (p.todo ? pill('Te sturen', 'due') : '') + '</div>' : '') +
           (th ? '<div class="bar' + (pct >= 100 ? ' full' : '') + '"><i style="width:' + pct + '%"></i></div>' : '') +
-          '<div class="ka">' + (k < last ? '<button class="btn small" data-act="camp-next" data-id="' + esc(p.id) + '" aria-label="Volgende stap voor ' + esc(p.name) + '">Volgende ›</button><button class="btn ghost small" data-act="camp-msg" data-id="' + esc(p.id) + '">Bericht</button>' : '') + '</div></div>';
+          '<div class="ka">' + (k < last ? '<button class="btn small" data-act="camp-next" data-id="' + esc(p.id) + '" aria-label="Volgende stap voor ' + esc(p.name) + '">Volgende ›</button><button class="btn ghost small" data-act="camp-msg" data-id="' + esc(p.id) + '">Bericht</button>' : '') + (p.todo ? '<button class="btn ghost small" data-act="camp-sent" data-id="' + esc(p.id) + '" data-camp="' + esc(c.id) + '">Verstuurd</button>' : '') + '</div></div>';
       }).join('') || '<p class="small muted" style="padding:8px">Leeg</p>') + '</div></div>';
   }).join('') + '</div>';
 }
@@ -251,7 +257,8 @@ function campDialog(d) {
       '<div class="row"><button class="btn" data-act="camp-person-save" data-id="' + esc(d.id) + '" data-camp="' + esc(d.camp) + '">Opslaan</button><button class="btn ghost" data-act="overlay-close">Annuleer</button><span class="spacer"></span><button class="btn danger" data-act="camp-person-del" data-id="' + esc(d.id) + '" data-camp="' + esc(d.camp) + '">Van de lijn halen</button></div>';
   }
   if (d.type === 'campmsg') {
-    return '<h2>Bericht voor ' + esc(d.name) + '</h2><p class="small muted">Concept van de coach. Pas aan en verstuur het zelf.</p>' + campInfoHtml((campDoc(d.camp).people || []).find(x => x.id === d.id)) + '<div class="brief" id="campmsgOut" aria-live="polite">' + (d.text ? md(d.text) : '<p class="muted">Het bericht wordt gemaakt…</p>') + '</div><div class="row"><button class="btn" data-act="camp-msg-copy">Kopieer</button><button class="btn ghost" data-act="camp-msg-std" data-id="' + esc(d.id) + '">Standaardtekst</button><button class="btn ghost" data-act="camp-msg-again" data-id="' + esc(d.id) + '">Ander concept</button><button class="btn ghost" data-act="overlay-close">Sluiten</button></div>';
+    const ch = d.chan === 'mail' ? 'mail' : 'wa';
+    return '<h2>Bericht voor ' + esc(d.name) + '</h2><div class="seg" role="group" aria-label="Kanaal"><button class="chip" data-act="camp-msg-chan" data-v="wa" aria-pressed="' + (ch === 'wa') + '">WhatsApp</button><button class="chip" data-act="camp-msg-chan" data-v="mail" aria-pressed="' + (ch === 'mail') + '">Mail</button></div><p class="small muted">Concept van de coach. Pas aan en verstuur het zelf.</p>' + campInfoHtml((campDoc(d.camp).people || []).find(x => x.id === d.id)) + '<div class="brief" id="campmsgOut" aria-live="polite">' + (d.text ? md(d.text) : '<p class="muted">Het bericht wordt gemaakt…</p>') + '</div><div class="row"><button class="btn" data-act="camp-msg-copy">Kopieer</button><button class="btn ghost" data-act="camp-msg-std" data-id="' + esc(d.id) + '">Standaardtekst</button><button class="btn ghost" data-act="camp-msg-again" data-id="' + esc(d.id) + '">Ander concept</button>' + (((campDoc(d.camp).people || []).find(x => x.id === d.id) || {}).todo ? '<button class="btn ghost" data-act="camp-sent" data-id="' + esc(d.id) + '" data-camp="' + esc(d.camp) + '" data-close="1">Verstuurd</button>' : '') + '<button class="btn ghost" data-act="overlay-close">Sluiten</button></div>';
   }
   return null;
 }
@@ -267,7 +274,7 @@ function campVoMock() {
 /* ---------- eigen berichten ---------- */
 const campTpl = (c, st) => { const o = (campDoc(c.id).msgs || {})[st.id]; return o != null && o !== '' ? o : (st.msg || ''); };
 function campMsgSettings() {
-  const list = sh('campaigns').filter(c => (c.status === 'active' && !campOver(c)) || (store.isAdmin && c.status === 'draft'));
+  const list = campAll();
   return '<section class="card" aria-labelledby="h-mt"><h2 id="h-mt">Mijn berichten</h2><p class="small muted">Alle voorbeeldberichten die Lumo voorstelt, kun je hier in je eigen stijl zetten. Dan klinken ze als jij.</p>' +
     (list.length ? list.map(c => '<div class="row"><span style="flex:1"><b>' + esc(c.title) + '</b><br><span class="small muted">' + (c.steps || []).filter(s => s.msg).length + ' voorbeeldberichten' + (Object.keys(campDoc(c.id).msgs || {}).length ? ', ' + Object.keys(campDoc(c.id).msgs).length + ' aangepast' : '') + '</span></span><button class="btn ghost small" data-act="camp-tpl" data-id="' + esc(c.id) + '">Aanpassen</button></div>').join('') : '<p class="muted">Zodra er een campagne loopt, vind je hier de berichten ervan.</p>') + '</section>';
 }
@@ -280,13 +287,27 @@ async function campPropose(libId) {
     '\n\nKies eerst het TYPE dat echt bij deze actie past:\n- "line": de actie draait om andere mensen (klanten of teamleden) die je elk langs stappen begeleidt, bijvoorbeeld mensen die een mail kregen en een bestelling moeten plaatsen.\n- "points": de actie draait om punten of aantallen die je zelf verzamelt, per maand of in totaal (bijvoorbeeld een puntenspel waarin je prijzen wint).\n- "checklist": de actie vraagt een vaste reeks taken of mijlpalen van jezelf, eventueel met data.\n- "info": alleen informatie, er valt niets bij te houden.\n\nGeef uitsluitend JSON. Altijd: {"kind": "line"|"points"|"checklist"|"info", "title": korte naam, "summary": twee zinnen voor leden, geen inkomstenbeloften, "rules": een regel per punt met de belangrijkste voorwaarden (regels gescheiden door \\n, begin elke regel met "- "), "start": "jjjj-mm-dd" of "", "end": "jjjj-mm-dd" of ""}.\nBij "line" extra: "threshold": {"pv": getal, "label": "PV"} of null, "audience": een zin: welke mensen komen op de lijn, "criteria": een regel per toetsbare voorwaarde per persoon met de kolom die daarvoor nodig is, "steps": 4 tot 7 stappen {"label": korte naam, "hint": een zin wat het lid nu doet, "msg": ' + msgRule + '; leeg bij de laatste stap}. De eerste stap is het begin van de lijn en de laatste betekent klaar of beloning ontvangen.\nBij "points" extra: "period": "month" of "total", "goal": getal of null (alleen als de tekst een doel noemt), "pointTypes": een lijst {"label": naam, "hint": een zin wat er voor nodig is, "pts": getal punten}, één per manier om punten te verdienen, precies zoals in de tekst, "steps": 2 tot 4 voorbeeldberichten {"label","hint","msg": ' + msgRule + '} voor mensen die je uitnodigt of helpt.\nBij "checklist" extra: "tasks": {"label","hint","due": "jjjj-mm-dd" of ""}, "steps": 0 tot 3 voorbeeldberichten.\nBij "info" extra: "steps": 0 tot 3 voorbeeldberichten.';
   return aiJSON(prompt);
 }
+function campFacts(p) {
+  const ct = p.contactId && state.docs[p.contactId], y = (ct && ct.yl) || {}, f = [];
+  if (y.since) f.push('lid sinds ' + String(y.since).slice(0, 10));
+  if (y.last) f.push('laatste bestelling ' + String(y.last).slice(0, 10) + (y.lpv ? ' (' + y.lpv + ' PV)' : '')); else if (ct) f.push('geen besteldatum bekend');
+  if (y.mwo != null) f.push(y.mwo + ' maanden zonder bestelling');
+  if (ct && ct.note) f.push('mijn notitie: ' + String(ct.note).slice(0, 300));
+  if (p.note) f.push('notitie bij de campagne: ' + String(p.note).slice(0, 300));
+  return f.join('; ');
+}
+const campPromos = () => libAll().filter(x => x.category === 'Acties en promoties' && !(x.until && x.until < todayKey())).slice(0, 4).map(x => '- ' + x.title + ': ' + String(x.text || '').replace(/\s+/g, ' ').slice(0, 260)).join('\n');
 async function campMsgRun() {
   const d = state.dialog; if (!d || d.type !== 'campmsg') return;
   const c = campById(d.camp), p = campDoc(d.camp).people.find(x => x.id === d.id); if (!c || !p) return;
-  const st = c.steps[campStepIdx(c, p)];
+  const st = c.steps[campStepIdx(c, p)], mail = d.chan === 'mail';
   d.text = ''; d.busy = true; const el = $('#campmsgOut'); if (el) el.innerHTML = '<p class="muted">Het bericht wordt gemaakt…</p>';
+  const facts = campFacts(p), promos = c.auto ? campPromos() : '';
+  const sample = mail ? campMailTpl(c, st).replace(/\{naam\}/gi, campFirstName(p.name)) : campFirstStepMsg(c, p, { msg: campTpl(c, st) });
   try {
-    const full = await aiStream('Schrijf een kort bericht aan ' + p.name + ' voor de campagne "' + c.title + '", in de stap "' + st.label + '". Mijn eigen voorbeeldbericht voor deze stap (houd de stem en inhoud aan): ' + (campFirstStepMsg(c, p, { msg: campTpl(c, st) }) || st.hint || '-') + '. Uitleg van de campagne: ' + (c.summary || '-') + '\nVoorwaarden:\n' + (c.rules || '-') + '\nGebruik alleen deze voorwaarden, noem geen bedragen of data die er niet staan en schrijf geen inkomstenbeloften of gezondheidsclaims. Geef één concept dat ik zelf kan versturen, zonder uitleg eromheen.', null, t => { d.text = t; const o = $('#campmsgOut'); if (o) o.innerHTML = md(t); });
+    const full = await aiStream('Schrijf ' + (mail ? 'een persoonlijke mail (maximaal 150 woorden, begin met een regel "Onderwerp: ...", dan een lege regel en de mailtekst)' : 'een kort WhatsApp-bericht (maximaal 70 woorden)') + ' aan ' + campFirstName(p.name) + ' voor de campagne "' + c.title + '", in de stap "' + st.label + '". Mijn eigen voorbeeld voor deze stap (houd de stem en inhoud aan): ' + (sample || st.hint || '-') + '. Uitleg van de campagne: ' + (c.summary || '-') + '\nVoorwaarden:\n' + (c.rules || '-') +
+      (c.aiGuide ? '\nRichtlijn voor dit soort berichten:\n' + c.aiGuide : '') + (facts ? '\nWat ik van deze persoon weet (gebruik alleen dit, verzin niets): ' + facts : '') + (promos ? '\nActuele acties die je als nieuwe waarde mag noemen, alleen als ze echt passen:\n' + promos : '') +
+      '\nGebruik alleen deze gegevens, noem geen bedragen of data die er niet staan en schrijf geen inkomstenbeloften of gezondheidsclaims. Geef één concept dat ik zelf kan versturen, zonder uitleg eromheen.', null, t => { d.text = t; const o = $('#campmsgOut'); if (o) o.innerHTML = md(t); });
     if (full) d.text = full;
   } catch (e) { d.text = d.text || (e && e.code === 'none' ? 'De coach is in deze weergave niet beschikbaar.' : aiErr(e)); }
   d.busy = false; const o = $('#campmsgOut'); if (o) o.innerHTML = md(d.text);
@@ -397,6 +418,42 @@ function campAddPeople(id, items, pickedIds, fromReview, inboxId) {
   toast(added + ' toegevoegd' + (linked ? ', ' + linked + ' gekoppeld aan je contacten' : '') + (dup ? ', ' + dup + ' stonden er al op' : '') + (upd ? ' (gegevens bijgewerkt bij ' + upd + ')' : '') + (bad ? '. Let op: ' + bad + ' voldoen mogelijk niet' : '') + (!fromReview && items.length ? '. Niet gecontroleerd op de voorwaarden.' : '.'));
 }
 
+/* ---------- automatische instroom: mensen komen vanzelf op de juiste campagne op basis van maanden zonder bestelling ---------- */
+/* c.auto = { from, to, months: [stap-id's per maand vanaf 'from'], done: stap bij weer bestellen, talk: eerste stap die niet automatisch verder schuift, repeatStep, repeatDays, afterSent } */
+let campAutoSig = '';
+function campAuto() {
+  if (!state.ready || state.campAutoBusy) return;
+  const camps = sh('campaigns').filter(c => c.auto && c.status === 'active' && campMine(c) && (c.steps || []).length > 1).sort((a, b) => a.auto.from - b.auto.from);
+  if (!camps.length) return;
+  const cs = allContacts().filter(c => c.yl && c.yl.mwo != null && c.yl.mid);
+  const sig = todayKey() + '|' + camps.map(c => c.id + (c.updatedAt || '') + '#' + campDoc(c.id).people.length + '#' + campDoc(c.id).people.filter(p => p.todo).length).join() + '|' + cs.map(c => c.id + ':' + c.yl.mwo).join(',');
+  if (sig === campAutoSig) return; campAutoSig = sig;
+  const docs = {}; camps.forEach(c => { const d = clone(campDoc(c.id)); d.people = d.people || []; d.skip = d.skip || []; docs[c.id] = d; });
+  const dirty = new Set(), now = new Date().toISOString(), today = todayKey();
+  camps.forEach(c => {
+    const a = c.auto, doc = docs[c.id], steps = c.steps, ix = id => Math.max(0, steps.findIndex(z => z.id === id)), months = a.months || [steps[0].id], done = ix(a.done), talk = a.talk ? ix(a.talk) : done, lastMonth = ix(months[months.length - 1]);
+    cs.forEach(ct => {
+      const m = Number(ct.yl.mwo), inRange = m >= a.from && m <= a.to, tIdx = ix(months[Math.max(0, Math.min(months.length - 1, m - a.from))]);
+      const p = doc.people.find(x => x.contactId === ct.id);
+      if (!p) {
+        if (!inRange || doc.skip.includes(ct.id) || camps.some(o => o !== c && docs[o.id].people.some(x => x.contactId === ct.id))) return;
+        doc.people.push({ id: uid('cp'), name: ct.name, step: steps[tIdx].id, contactId: ct.id, pv: 0, note: '', updated: now, check: null, todo: true, auto: true }); dirty.add(c.id); return;
+      }
+      const i = campStepIdx(c, p);
+      if (m < a.from) { if (i !== done) { p.step = steps[done].id; p.updated = now; p.todo = false; dirty.add(c.id); } return; }
+      if (m > a.to) { if (i < talk) { doc.people = doc.people.filter(x => x !== p); dirty.add(c.id); } return; }
+      if (i === done) { p.step = steps[tIdx].id; p.updated = now; p.todo = true; dirty.add(c.id); return; }
+      if (i < tIdx && i <= lastMonth) { p.step = steps[tIdx].id; p.updated = now; p.todo = true; dirty.add(c.id); return; }
+      if (a.repeatDays && a.repeatStep && !p.todo && p.lastSent && i === ix(a.repeatStep) && daysBetween(p.lastSent.slice(0, 10), today) >= a.repeatDays) { p.todo = true; dirty.add(c.id); }
+    });
+  });
+  if (!dirty.size) return;
+  state.campAutoBusy = true;
+  try { dirty.forEach(id => saveCamp(id, docs[id])); } finally { state.campAutoBusy = false; }
+  campAutoSig = ''; render();
+}
+function scheduleCampAuto() { clearTimeout(scheduleCampAuto.t); scheduleCampAuto.t = setTimeout(campAuto, 600); }
+
 /* ---------- acties ---------- */
 async function campAct(a, d, el) {
   if (String(a).indexOf('org-') === 0 && orgAct(a, d)) return true;
@@ -430,6 +487,7 @@ async function campAct(a, d, el) {
     if (k === 'checklist' && !(x.tasks || []).length) { toast('Voeg minstens één taak toe.'); return true; }
     const old = d.id === 'new' ? null : campById(d.id);
     const data = { kind: k, title: String(x.title).trim(), summary: String(x.summary || '').trim(), start: x.start || '', end: x.end || '', rules: String(x.rules || '').trim(), steps: x.steps || [], status: x.status || 'draft', libId: x.libId || (old && old.libId) || val2('cm-lib') || '', updatedAt: new Date().toISOString() };
+    ['auto', 'mails', 'aiGuide', 'only'].forEach(f => { if (old && old[f] != null) data[f] = old[f]; });
     if (k === 'line') Object.assign(data, { audience: String(x.audience || '').trim(), criteria: String(x.criteria || '').trim(), threshold: x.threshold || null });
     if (k === 'points') Object.assign(data, { period: x.period === 'total' ? 'total' : 'month', goal: Number(x.goal) > 0 ? Number(x.goal) : '', pointTypes: x.pointTypes });
     if (k === 'checklist') data.tasks = x.tasks;
@@ -490,8 +548,10 @@ async function campAct(a, d, el) {
     const ns = val2('cpp-step'); if (ns !== p.step) p.updated = new Date().toISOString(); p.name = name; p.step = ns; p.note = val2('cpp-note').trim(); if ($('#cpp-pv')) p.pv = Number(val2('cpp-pv')) || 0;
     saveCamp(d.camp, doc); state.dialog = null; render(); return true;
   }
-  if (a === 'camp-person-del') { const doc = clone(campDoc(d.camp)); doc.people = doc.people.filter(x => x.id !== d.id); saveCamp(d.camp, doc); state.dialog = null; render(); return true; }
-  if (a === 'camp-msg') { const c = campById(state.camp.id), p = campDoc(c.id).people.find(x => x.id === d.id); state.dialog = { type: 'campmsg', id: d.id, camp: c.id, name: p.name, text: '', busy: false }; render(); campMsgRun(); return true; }
+  if (a === 'camp-person-del') { const doc = clone(campDoc(d.camp)), gone = doc.people.find(x => x.id === d.id); if (gone && gone.contactId) doc.skip = (doc.skip || []).concat(gone.contactId); doc.people = doc.people.filter(x => x.id !== d.id); saveCamp(d.camp, doc); state.dialog = null; render(); return true; }
+  if (a === 'camp-msg') { const c = campById(state.camp.id), p = campDoc(c.id).people.find(x => x.id === d.id); state.dialog = { type: 'campmsg', id: d.id, camp: c.id, name: p.name, text: '', busy: false, chan: 'wa' }; render(); campMsgRun(); return true; }
+  if (a === 'camp-msg-chan') { const dl = state.dialog; if (!dl || dl.type !== 'campmsg') return true; dl.chan = d.v === 'mail' ? 'mail' : 'wa'; dl.text = ''; render(); campMsgRun(); return true; }
+  if (a === 'camp-sent') { const doc = clone(campDoc(d.camp)), p = doc.people.find(x => x.id === d.id), c = campById(d.camp); if (!p) return true; const now = new Date().toISOString(); p.todo = false; p.lastSent = now; p.sent = (p.sent || 0) + 1; const nx = c && c.auto && c.auto.afterSent && c.auto.afterSent[p.step]; if (nx && c.steps.some(z => z.id === nx)) { p.step = nx; p.updated = now; } saveCamp(d.camp, doc); if (d.close) state.dialog = null; render(); toast(p.name + ': gemarkeerd als verstuurd.'); return true; }
   if (a === 'vo-seen') { voOrders().filter(e => !e.seen).forEach(e => { const d = Object.assign({}, state.docs[e.id], { seen: true }); save(e.id, d); }); render(); return true; }
   if (a === 'vo-notify') { if (typeof Notification !== 'undefined') Notification.requestPermission().then(() => render()); return true; }
   if (a === 'org-import') { state.dialog = { type: 'orgpaste' }; render(); return true; }
@@ -501,7 +561,7 @@ async function campAct(a, d, el) {
     state.dialog = { type: 'orgreview', rows: parsed.rows.map(r => ({ name: r.name, info: orgExtra(parsed.header, r.cells, r.name), yl: orgYL(parsed.header, r.cells, r.idx) })), inboxId: state.dialog && state.dialog.inboxId, hasHeader: !!parsed.header }; render(); return true;
   }
   if (a === 'org-save') { orgSave(state.dialog); return true; }
-  if (a === 'camp-msg-std') { const dl = state.dialog; if (!dl || dl.type !== 'campmsg') return true; const c = campById(dl.camp), p = campDoc(dl.camp).people.find(x => x.id === dl.id); if (!c || !p) return true; const st = c.steps[campStepIdx(c, p)]; dl.text = campFirstStepMsg(c, p, { msg: campTpl(c, st) }) || st.hint || ''; const o = $('#campmsgOut'); if (o) o.innerHTML = md(dl.text); return true; }
+  if (a === 'camp-msg-std') { const dl = state.dialog; if (!dl || dl.type !== 'campmsg') return true; const c = campById(dl.camp), p = campDoc(dl.camp).people.find(x => x.id === dl.id); if (!c || !p) return true; const st = c.steps[campStepIdx(c, p)]; dl.text = dl.chan === 'mail' ? (campMailTpl(c, st).replace(/\{naam\}/gi, campFirstName(p.name)) || st.hint || '') : (campFirstStepMsg(c, p, { msg: campTpl(c, st) }) || st.hint || ''); const o = $('#campmsgOut'); if (o) o.innerHTML = md(dl.text); return true; }
   if (a === 'camp-msg-again') { campMsgRun(); return true; }
   if (a === 'camp-msg-copy') { if (state.dialog && state.dialog.text) copyText(state.dialog.text); return true; }
   return false;

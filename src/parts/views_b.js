@@ -314,6 +314,7 @@ function render() {
     (store.mode === 'local' && state.view !== 'instellingen' ? '<div class="banner">Lokale modus: je gegevens staan alleen in deze browser.</div>' : '') + views[state.view]() + '</main>' + overlayHTML();
   if (state.dialog && state.focusNext) { const f = $('[data-autofocus]'); if (f) f.focus(); state.focusNext = false; }
   scheduleSync();
+  scheduleCampAuto();
 }
 function softRender() {
   const a = document.activeElement;
