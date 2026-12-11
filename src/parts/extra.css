@@ -93,3 +93,16 @@ a.btn{text-decoration:none}
 .cbig{padding:2px 0 4px}
 .gcv{font-style:normal;font-size:.7rem;color:var(--muted)}
 .grb.est{background:var(--sage);opacity:.55;outline:1px dashed var(--brand)}
+
+/* Startscherm: rustiger en strakker */
+.linkbtn{background:none;border:0;color:var(--brand);font:inherit;font-size:14px;font-weight:600;padding:6px 0;min-height:36px;cursor:pointer;text-align:left}
+.morebtn{background:none;border:0;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:12px;min-height:44px;cursor:pointer;width:100%;text-align:center}
+.hd{display:flex;flex-direction:column;gap:2px;padding:4px 2px 0}
+.hd h1{font-size:26px}
+.card{border-color:transparent;box-shadow:0 1px 2px rgba(27,43,36,.05),0 12px 28px -14px rgba(31,77,58,.22)}
+.card.mg{gap:10px;padding:22px 20px}
+.card.mg .big{font-size:56px;letter-spacing:-.02em}
+.card.mg .big .small{font-family:var(--body);font-size:16px;font-weight:500}
+.card.mg .bar{height:8px}
+.card.mg .small{margin:0}
+.mgdet{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}

@@ -393,12 +393,13 @@ function viewVandaag() {
   const assist = '<section class="card" aria-labelledby="h-ass"><h2 id="h-ass">Mijn assistent</h2><div class="row"><button class="btn" data-act="brief-run"' + (state.brief && state.brief.busy ? ' disabled' : '') + '>Ochtendbriefing</button>' +
     coachBtn('Weekreview', 'Maak een weekreview: wat ging goed, wat bleef liggen, en een plan voor volgende week met maximaal drie prioriteiten. Gebruik mijn dagcijfers en pipeline.') + '</div>' +
     (state.brief ? '<div class="brief" id="brief" aria-live="polite">' + (state.brief.text ? md(state.brief.text) : '<p class="muted">De briefing wordt gemaakt…</p>') + '</div>' : '') + '</section>';
-  return '<div><p class="eyebrow">' + esc(longDate()) + '</p><h1>' + greeting() + ', ' + esc(p.name) + '</h1></div>' + mgHtml() + nuDoenHtml() +
-    '<section class="card" aria-labelledby="h-dag"><h2 id="h-dag">Dagdoelen</h2>' + goals + '</section>' + (typeof webInboxBanner === 'function' ? webInboxBanner() : '') + campToday() +
-    '<section class="card" aria-labelledby="h-up"><h2 id="h-up">Binnenkort</h2>' + (up.length ? up.map(u => '<div class="row"><span class="pill">' + esc(fmtDate(u.date)) + '</span><span>' + esc(u.text) + '</span></div>').join('') : '<p class="muted">De komende tien dagen staat er niets gepland.</p>') + '</section>' +
+  const rest = '<section class="card" aria-labelledby="h-up"><h2 id="h-up">Binnenkort</h2>' + (up.length ? up.map(u => '<div class="row"><span class="pill">' + esc(fmtDate(u.date)) + '</span><span>' + esc(u.text) + '</span></div>').join('') : '<p class="muted">De komende tien dagen staat er niets gepland.</p>') + '</section>' +
     '<div class="grid2"><section class="card soft" aria-labelledby="h-streak"><h2 id="h-streak" class="eyebrow">Reeks</h2><div class="big">' + streak() + '</div><p class="small">dagen achter elkaar actief</p></section>' +
     '<section class="card" aria-labelledby="h-week"><h2 id="h-week" class="eyebrow">Afgelopen 7 dagen</h2><div class="week">' + days + '</div></section></div>' + assist + voFeedHtml() +
     (nl ? '<section class="card gold"><h2>Nieuw in de bibliotheek</h2><p>' + nl + ' tekst' + (nl > 1 ? 'en zijn' : ' is') + ' nieuw of bijgewerkt sinds je laatste bezoek.</p><div><button class="btn ghost small" data-act="goto" data-view="team" data-sub="Bibliotheek">Bekijk</button></div></section>' : '');
+  return '<div class="hd"><p class="eyebrow">' + esc(longDate()) + '</p><h1>' + greeting() + ', ' + esc(String(p.name || '').trim().split(/\s+/)[0]) + '</h1></div>' + mgHtml() + nuDoenHtml() + (typeof webInboxBanner === 'function' ? webInboxBanner() : '') + campToday() +
+    '<section class="card" aria-labelledby="h-dag"><h2 id="h-dag">Dagdoelen</h2>' + goals + '</section>' +
+    '<button class="morebtn" data-act="home-more" aria-expanded="' + !!state.homeMore + '">' + (state.homeMore ? 'Minder tonen' : 'Meer: agenda, weekoverzicht, assistent') + '</button>' + (state.homeMore ? rest : '');
 }
 
 /* ---------- Mensen ---------- */
@@ -1466,7 +1467,7 @@ function orgPrio(c) {
 }
 
 /* ---------- Vandaag: maanddoel en Nu doen ---------- */
-try { state.mgOpen = localStorage.getItem('lumo-mgopen') === '1'; } catch (e) {}
+try { state.mgOpen = localStorage.getItem('lumo-mgopen2') === '1'; } catch (e) {}
 const MG_METRICS = { pv: 'OGV', rankSilver: 'Rang Silver', rankGold: 'Rang Gold', new: 'Nieuwe leden', act: 'Leden met bestelling' };
 /* Regels van het Europese compensatieplan op één plek.
    Bron: YL "Comp Plan" trainingen 1 tot 3 (EU, 19 nov 2026) en controle tegen YL Insights (unilevel EUR 328 en persoonlijke generatie EUR 124
@@ -1524,11 +1525,11 @@ function mgHtml() {
   }
   const open = !!state.mgOpen, og = mgOgvMetric(g), rk = mgRank(g), n = mgNow(g.metric), pj = og ? mgProj() : null, pp = pj ? Math.min(100, Math.round((n + pj.add) / g.target * 100)) : 0, pct = Math.min(100, Math.round(n / g.target * 100)), need = Math.max(0, g.target - n), per = og ? Math.ceil(need / left) : Math.max(0, need / left);
   const pace = need <= 0 ? 'Doel gehaald' : 'nog ' + orgFmt(need) + (og ? ' OGV' : '') + ' · ' + left + (left === 1 ? ' dag' : ' dagen') + (og ? ' · ±' + orgFmt(per) + ' per dag' : '');
-  return '<section class="card mg"><div class="row"><p class="eyebrow" style="margin:0">' + esc(mname) + ' · ' + esc(MG_METRICS[g.metric]) + '</p><span class="spacer"></span><button class="btn ghost small" data-act="org-mg-edit">Wijzig</button></div>' +
+  return '<section class="card mg"><div class="row"><p class="eyebrow" style="margin:0">' + esc(mname) + ' · ' + esc(MG_METRICS[g.metric]) + '</p><span class="spacer"></span><button class="linkbtn" data-act="org-mg-edit">Wijzig</button></div>' +
     '<div class="big">' + orgFmt(n) + ' <span class="small muted">/ ' + orgFmt(g.target) + '</span></div>' +
     '<div class="bar' + (n >= g.target ? ' full' : '') + '" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" style="position:relative">' + (pj && pj.add ? '<i style="position:absolute;left:0;top:0;height:100%;width:' + pp + '%;opacity:.3"></i>' : '') + '<i style="position:relative;width:' + pct + '%"></i></div>' +
-    '<p class="small">' + pct + '% · ' + (pj ? 'verwacht <b>' + orgFmt(n + pj.add) + '</b>' : esc(pace)) + (rk ? ' · ' + mgRankShort(rk) : '') + '</p>' +
-    '<button class="btn ghost small" data-act="org-mg-open" aria-expanded="' + open + '">' + (open ? 'Minder tonen' : 'Details') + '</button>' +
+    '<p class="small">' + pct + '% · ' + (pj ? 'verwacht <b>' + orgFmt(n + pj.add) + '</b>' : esc(pace)) + '</p>' +
+    '<button class="linkbtn" data-act="org-mg-open" aria-expanded="' + open + '">' + (open ? 'Minder' : 'Details' + (rk ? ' · ' + mgRankShort(rk) : '')) + '</button>' +
     (open ? '<div class="mgdet"><p class="small">' + esc(pace) + '</p>' +
     (pj ? '<p class="small">Verwacht einde maand: <b>' + orgFmt(n + pj.add) + ' OGV</b> <span class="muted">(+' + orgFmt(pj.add) + ' uit ' + pj.n + ' geplande Loyalty Rewards' + (n + pj.add >= g.target ? ' · doel in zicht' : ' · nog ' + orgFmt(g.target - n - pj.add) + ' erbij nodig') + ')</span></p>' : '') + (rk ? mgRankHtml(rk, n + (pj ? pj.add : 0)) : '') + '</div>' : '') + '</section>';
 }
@@ -1554,11 +1555,11 @@ function nuDoen() {
   return out.sort((a, b) => a.pr - b.pr);
 }
 function nuDoenHtml() {
-  const l = nuDoen(), top = l.slice(0, 5);
+  const l = nuDoen(), top = l.slice(0, 3);
   if (!l.length) return '<section class="card soft"><h2>Nu doen</h2><p class="muted">Niets dringends. Goed bezig.</p></section>';
   return '<section aria-labelledby="h-nu"><h2 id="h-nu" style="margin:6px 0">Nu doen <span class="small muted">' + l.length + '</span></h2><div class="orgl">' +
     top.map(x => '<div class="orgc"><button class="orgc-main" data-act="contact-edit" data-id="' + x.c.id + '"><b>' + esc(x.c.name) + '</b><span class="orgc-why due">' + esc(x.why) + '</span></button><button class="btn small" data-act="org-now" data-id="' + x.c.id + '">Wat nu?</button></div>').join('') + '</div>' +
-    (l.length > 5 ? '<div class="row" style="margin-top:8px"><button class="btn ghost small" data-act="goto" data-view="mensen" data-sub="Klanten">Alle ' + l.length + ' bekijken</button></div>' : '') + '</section>';
+    (l.length > 3 ? '<div class="row" style="margin-top:8px"><button class="btn ghost small" data-act="goto" data-view="mensen" data-sub="Klanten">Alle ' + l.length + ' bekijken</button></div>' : '') + '</section>';
 }
 
 /* ---------- Groei: overzicht per maand ---------- */
@@ -1758,7 +1759,8 @@ function orgYlHtml(c, cid) {
 function orgAct(a, d) {
   if (a === 'org-kind') { const c0 = state.docs[d.id]; if (!c0) return true; save(d.id, Object.assign({}, c0, { kind: d.k, kindSet: true, updatedAt: new Date().toISOString() })); render(); toast(d.k === 'Teamlid' ? (c0.name + ' is nu teamlid.') : (c0.name + ' staat weer bij de klanten.')); return true; }
   if (a === 'org-filter') { state.orgf = d.f; state.orgmore = false; render(); return true; }
-  if (a === 'org-mg-open') { state.mgOpen = !state.mgOpen; try { localStorage.setItem('lumo-mgopen', state.mgOpen ? '1' : ''); } catch (e) {} render(); return true; }
+  if (a === 'home-more') { state.homeMore = !state.homeMore; render(); return true; }
+  if (a === 'org-mg-open') { state.mgOpen = !state.mgOpen; try { localStorage.setItem('lumo-mgopen2', state.mgOpen ? '1' : ''); } catch (e) {} render(); return true; }
   if (a === 'org-gopen') { state.gopen = Object.assign({}, state.gopen); state.gopen[d.k] = !gOpen(d.k, d.k === 'comm' || d.k === 'org' || d.k === 's:Deze maand in cijfers'); try { localStorage.setItem('lumo-gopen', JSON.stringify(state.gopen)); } catch (e) {} render(); return true; }
   if (a === 'org-ch-add') { state.chAdd = !state.chAdd; render(); return true; }
   if (a === 'org-ch-save') { const m = (document.getElementById('ch-m') || {}).value, v = parseFloat(String((document.getElementById('ch-v') || {}).value || '').replace(',', '.')); if (!m || !(v >= 0)) { toast('Vul een bedrag in.'); return true; } const h = Object.assign({}, state.docs.commhist || {}); h[m] = { total: v }; h.updatedAt = new Date().toISOString(); save('commhist', h); state.chAdd = false; render(); return true; }
