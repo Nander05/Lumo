@@ -106,3 +106,17 @@ a.btn{text-decoration:none}
 .card.mg .bar{height:8px}
 .card.mg .small{margin:0}
 .mgdet{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+
+/* Rustiger en duurder ogend: zachte vlakken in plaats van harde randen en zware knoppen */
+.orgc{border:0;border-radius:16px;padding:12px 12px 12px 16px;box-shadow:0 1px 2px rgba(27,43,36,.05),0 10px 24px -14px rgba(31,77,58,.22)}
+.orgc .btn{background:var(--sage);color:var(--brand);border-color:transparent;font-weight:600}
+.orgc-main b{font-weight:600}
+.chip{border-color:transparent;box-shadow:0 1px 2px rgba(27,43,36,.07)}
+.chip[aria-pressed="true"]{box-shadow:none}
+.card.soft .btn.ghost{background:var(--surface);border-color:transparent;color:var(--ink);border-radius:16px;padding:12px 16px;box-shadow:0 1px 2px rgba(27,43,36,.06)}
+.card.soft .btn.ghost .muted{color:var(--muted)}
+.card.soft .chip{background:var(--surface)}
+.eyebrow{letter-spacing:.08em;font-size:12px}
+h1{letter-spacing:-.01em}
+nav.tabs{border-top-color:transparent;box-shadow:0 -8px 24px -16px rgba(27,43,36,.25)}
+input,select,textarea{border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
